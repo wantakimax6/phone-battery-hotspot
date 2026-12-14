@@ -78,6 +78,43 @@ def check_story_order(text: str) -> None:
             )
 
 
+def check_sentence_shape(text: str) -> None:
+    """Prove the three sentences keep their intended proportions.
+
+    The opener is a two-word charge report ("3% left."), the
+    middle sentence carries the whole afternoon, and the closer
+    is the four-word correction. Pinning those shapes means an
+    edit cannot quietly merge the punchline into the complaint,
+    pad the opener into an explanation, or let the middle swell
+    past the word budget while the total still looks legal. The
+    percentage itself is parsed rather than trusted: it must be
+    a whole number in the dying-battery range, because "103%
+    left" or "3.5% left" would break the premise on sight.
+    """
+    sentences = text.split(". ")
+    if len(sentences) != 3:
+        raise ValueError(
+            f"line has {len(sentences)} sentence parts, expected exactly 3"
+        )
+    opener, middle, closer = sentences
+    if not closer.endswith("."):
+        raise ValueError("final sentence must end with a full stop")
+    closer = closer[:-1]
+    if len(opener.split(" ")) != 2:
+        raise ValueError("opening charge report must be exactly two words")
+    if len(closer.split(" ")) != 4:
+        raise ValueError("closing correction must be exactly four words")
+    if not 8 <= len(middle.split(" ")) <= MAX_WORDS - 6:
+        raise ValueError("middle sentence is outside its word budget")
+    charge, _, unit = opener.partition("% ")
+    if unit != "left" or not charge.isdigit():
+        raise ValueError("line must open with a whole-number charge report")
+    if not 1 <= int(charge) <= 10:
+        raise ValueError("charge must read as a battery about to die")
+    if "," not in middle:
+        raise ValueError("middle sentence must keep its cause-and-blame comma")
+
+
 def check_clean_utf8(text: str) -> bytes:
     """Encode strictly and prove the bytes decode back unchanged.
 
@@ -170,6 +207,14 @@ def validate_line(text: str) -> str:
         raise ValueError("line must use plain spaces only")
     if "\ufffd" in text:
         raise ValueError("line must not contain replacement characters")
+    # Require NFC so the accented e is one composed code point,
+    # not a base letter plus a combining mark: the two forms look
+    # identical to a judge but differ in bytes and character
+    # count, which would make the pinned size checks meaningless.
+    if unicodedata.normalize("NFC", text) != text:
+        raise ValueError("line must be in NFC normal form")
+    if any(unicodedata.combining(ch) for ch in text):
+        raise ValueError("line must not contain combining marks")
     # Brief coverage, in story order: the last 3%, the hotspot
     # afternoon, the blamed cafe Wi-Fi, and the correction, each
     # exactly once and in sequence.
@@ -189,6 +234,10 @@ def validate_line(text: str) -> str:
         raise ValueError("line must be exactly three sentences")
     if ".." in text or "!!" in text or "??" in text:
         raise ValueError("line must not use doubled punctuation")
+    # Finally, the proportions: short charge report, long
+    # afternoon, short correction. Checked last so the cheaper
+    # structural gates above report their failures first.
+    check_sentence_shape(text)
     return text
 
 
